@@ -1,0 +1,27 @@
+# Build outputs and cloned upstream sources
+dist/
+build/
+OpenVSP/
+solver_patched/
+buildspec/
+*.exe
+*.dll
+*.so
+*.so.*
+*.a
+*.lib
+*.obj
+*.o
+*.pdb
+*.cubin
+
+# Python caches
+__pycache__/
+*.py[cod]
+.venv/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use vspaero-gpu in research or engineering studies, please cite both upstream OpenVSP/VSPAERO and this derivative repository."
+title: "vspaero-gpu: Experimental GPU Acceleration and Memory Optimization for OpenVSP VSPAERO"
+type: software
+version: "0.1.0-alpha.2"
+date-released: "2026-12-11"
+license: "NOSA-1.3"
+repository-code: "https://github.com/t-katze/vspaero-gpu"
+authors:
+  - alias: "t-katze"
+    name: "vspaero-gpu contributors"
+keywords:
+  - "OpenVSP"
+  - "VSPAERO"
+  - "aerodynamics"
+  - "vortex lattice method"
+  - "panel method"
+  - "CUDA"
+  - "GPU acceleration"
+references:
+  - type: software
+    title: "OpenVSP (Open Vehicle Sketch Pad) and VSPAERO"
+    authors:
+      - name: "NASA Langley Research Center and OpenVSP Contributors"
+      - family-names: "Kinney"
+        given-names: "David J."
+      - family-names: "McDonald"
+        given-names: "Robert A."
+    version: "3.57.1"
+    url: "https://github.com/OpenVSP/OpenVSP"

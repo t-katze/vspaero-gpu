@@ -1,0 +1,62 @@
+name: CI (Build, unit tests, CPU regression and upstream parity)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux-build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ python3
+
+      - name: Unit tests (no solver needed)
+        run: python3 -m unittest discover -s tests/integration -v
+
+      - name: Fetch pinned upstream OpenVSP 3.57.1 sources once
+        run: |
+          git clone -q --depth 1 --branch OpenVSP_3.57.1 --filter=blob:none --sparse https://github.com/OpenVSP/OpenVSP.git "$RUNNER_TEMP/OpenVSP"
+          git -C "$RUNNER_TEMP/OpenVSP" sparse-checkout set src/vsp_aero
+
+      - name: Build the unmodified upstream reference solver
+        run: OPENVSP_SRC="$RUNNER_TEMP/OpenVSP" bash build.sh ./dist_upstream --upstream-reference
+
+      - name: Build vspaero-gpu (default, optional core modes available)
+        run: OPENVSP_SRC="$RUNNER_TEMP/OpenVSP" bash build.sh ./dist
+
+      - name: Build vspaero-gpu (--skip-core-fix)
+        run: OPENVSP_SRC="$RUNNER_TEMP/OpenVSP" bash build.sh ./dist_nocorefix --skip-core-fix
+
+      - name: CPU regression and upstream parity (default build)
+        env:
+          VSPAERO_BIN: ${{ github.workspace }}/dist/vspaero
+          VSPAERO_UPSTREAM_BIN: ${{ github.workspace }}/dist_upstream/vspaero
+          VSPAERO_TEST_OMP: "2"
+        run: python3 -m unittest discover -s tests/regression -v
+
+      - name: CPU regression and upstream parity (--skip-core-fix build)
+        env:
+          VSPAERO_BIN: ${{ github.workspace }}/dist_nocorefix/vspaero
+          VSPAERO_UPSTREAM_BIN: ${{ github.workspace }}/dist_upstream/vspaero
+          VSPAERO_TEST_OMP: "2"
+        run: python3 -m unittest discover -s tests/regression -v
+
+      - name: Keep build records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-records
+          path: |
+            dist/build.json
+            dist_nocorefix/build.json
+            dist_upstream/build.json
+          if-no-files-found: ignore

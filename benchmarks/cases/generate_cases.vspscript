@@ -1,0 +1,118 @@
+// Open, self-contained OpenVSP script generating reproducible VSPGEOM v3 benchmark cases
+// for vspaero-gpu (no proprietary models). The surfaces are exported as thin surfaces
+// (ThinGeomSet), so only the mean line matters: NACA 4-digit camber 2% at 40% chord (24xx)
+// on the main wings, flat plates on the tails.
+//
+// Usage (run by generate_cases.py in a temporary directory that already contains the case
+// sub-directories):
+//   vsp -script generate_cases.vspscript
+
+void ExportVspGeom(string outDir)
+{
+    SetVSP3FileName(outDir + "/case.vsp3");
+    SetAnalysisInputDefaults("VSPAEROComputeGeometry");
+    array<int> thickSet = { SET_NONE };
+    SetIntAnalysisInput("VSPAEROComputeGeometry", "GeomSet", thickSet, 0);
+    array<int> thinSet = { SET_ALL };
+    SetIntAnalysisInput("VSPAEROComputeGeometry", "ThinGeomSet", thinSet, 0);
+    ExecAnalysis("VSPAEROComputeGeometry");
+}
+
+void BuildRectWing(string outDir, int numU, int numW)
+{
+    ClearVSPModel();
+    string wid = AddGeom("WING", "");
+    SetGeomName(wid, "MainWing");
+    SetParmVal(wid, "Span", "XSec_1", 3.0);
+    SetParmVal(wid, "Root_Chord", "XSec_1", 1.0);
+    SetParmVal(wid, "Tip_Chord", "XSec_1", 1.0);
+    SetParmVal(wid, "Sweep", "XSec_1", 0.0);
+    SetParmVal(wid, "Dihedral", "XSec_1", 0.0);
+    SetParmVal(wid, "SectTess_U", "XSec_1", numU);
+    SetParmVal(wid, "Tess_W", "Shape", numW);
+    SetParmVal(wid, "Camber", "XSecCurve_0", 0.02);
+    SetParmVal(wid, "CamberLoc", "XSecCurve_0", 0.40);
+    SetParmVal(wid, "Camber", "XSecCurve_1", 0.02);
+    SetParmVal(wid, "CamberLoc", "XSecCurve_1", 0.40);
+    Update();
+    ExportVspGeom(outDir);
+}
+
+// Half span (y >= 0) of the rectangular wing, for the symmetry-plane solve (Symmetry = 1).
+void BuildRectHalfWing(string outDir, int numU, int numW)
+{
+    ClearVSPModel();
+    string wid = AddGeom("WING", "");
+    SetGeomName(wid, "MainWing");
+    SetParmVal(wid, "Sym_Planar_Flag", "Sym", SYM_NONE);
+    SetParmVal(wid, "Span", "XSec_1", 3.0);
+    SetParmVal(wid, "Root_Chord", "XSec_1", 1.0);
+    SetParmVal(wid, "Tip_Chord", "XSec_1", 1.0);
+    SetParmVal(wid, "Sweep", "XSec_1", 0.0);
+    SetParmVal(wid, "Dihedral", "XSec_1", 0.0);
+    SetParmVal(wid, "SectTess_U", "XSec_1", numU);
+    SetParmVal(wid, "Tess_W", "Shape", numW);
+    SetParmVal(wid, "Camber", "XSecCurve_0", 0.02);
+    SetParmVal(wid, "CamberLoc", "XSecCurve_0", 0.40);
+    SetParmVal(wid, "Camber", "XSecCurve_1", 0.02);
+    SetParmVal(wid, "CamberLoc", "XSecCurve_1", 0.40);
+    Update();
+    ExportVspGeom(outDir);
+}
+
+void BuildWingTail(string outDir, int scale)
+{
+    ClearVSPModel();
+
+    // Swept tapered main wing (NACA 24xx mean line, b=10 m, c_root=2.0 m, c_tip=1.0 m, sweep=22 deg)
+    string wing = AddGeom("WING", "");
+    SetGeomName(wing, "MainWing");
+    SetParmVal(wing, "Span", "XSec_1", 5.0);
+    SetParmVal(wing, "Root_Chord", "XSec_1", 2.0);
+    SetParmVal(wing, "Tip_Chord", "XSec_1", 1.0);
+    SetParmVal(wing, "Sweep", "XSec_1", 22.0);
+    SetParmVal(wing, "Dihedral", "XSec_1", 3.0);
+    SetParmVal(wing, "SectTess_U", "XSec_1", 24 * scale);
+    SetParmVal(wing, "Tess_W", "Shape", 24 * scale + 1);
+    SetParmVal(wing, "Camber", "XSecCurve_0", 0.02);
+    SetParmVal(wing, "CamberLoc", "XSecCurve_0", 0.40);
+    SetParmVal(wing, "Camber", "XSecCurve_1", 0.02);
+    SetParmVal(wing, "CamberLoc", "XSecCurve_1", 0.40);
+
+    // Horizontal tail (flat plate as a thin surface, b=4.0 m)
+    string htail = AddGeom("WING", "");
+    SetGeomName(htail, "HorizTail");
+    SetParmVal(htail, "X_Rel_Location", "XForm", 5.5);
+    SetParmVal(htail, "Z_Rel_Location", "XForm", 0.35);
+    SetParmVal(htail, "Span", "XSec_1", 2.0);
+    SetParmVal(htail, "Root_Chord", "XSec_1", 1.0);
+    SetParmVal(htail, "Tip_Chord", "XSec_1", 0.6);
+    SetParmVal(htail, "Sweep", "XSec_1", 18.0);
+    SetParmVal(htail, "SectTess_U", "XSec_1", 14 * scale);
+    SetParmVal(htail, "Tess_W", "Shape", 16 * scale + 1);
+
+    // Vertical tail (flat plate as a thin surface, h=2.0 m, no symmetry)
+    string vtail = AddGeom("WING", "");
+    SetGeomName(vtail, "VertTail");
+    SetParmVal(vtail, "Sym_Planar_Flag", "Sym", SYM_NONE);
+    SetParmVal(vtail, "X_Rel_Location", "XForm", 5.2);
+    SetParmVal(vtail, "Z_Rel_Location", "XForm", 0.10);
+    SetParmVal(vtail, "X_Rel_Rotation", "XForm", 90.0);
+    SetParmVal(vtail, "Span", "XSec_1", 2.0);
+    SetParmVal(vtail, "Root_Chord", "XSec_1", 1.4);
+    SetParmVal(vtail, "Tip_Chord", "XSec_1", 0.7);
+    SetParmVal(vtail, "Sweep", "XSec_1", 30.0);
+    SetParmVal(vtail, "SectTess_U", "XSec_1", 14 * scale);
+    SetParmVal(vtail, "Tess_W", "Shape", 16 * scale + 1);
+
+    Update();
+    ExportVspGeom(outDir);
+}
+
+void main()
+{
+    BuildRectWing("rect_wing_small", 8, 17);
+    BuildRectHalfWing("rect_half_wing", 8, 17);
+    BuildWingTail("wing_tail_medium", 2);
+    BuildWingTail("wing_tail_large", 3);
+}

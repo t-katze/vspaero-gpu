@@ -1,0 +1,11 @@
+# VSPGEOM v3 Tag Key File
+case.vspgeom
+1
+
+# part#,geom#,surf#,gname,gid,thick,plate,copy#,geomcopy#
+1,0,0,MainWing_C,UKEVVWSQLZ,0,3,1,1
+
+1
+
+# tag#,part#,ssname1,ssname2,...,ssid1,ssid2,...
+1,1
