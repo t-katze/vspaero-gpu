@@ -38,6 +38,15 @@ see [docs/VALIDATION.md](docs/VALIDATION.md).
   (circulations, edge forces, loop velocities), while the `.polar` stayed identical. The tests
   compare the `.adb` bit for bit only where upstream itself is reproducible. Other upstream
   binary outputs with fixed-size text fields (e.g. the WOPWOP acoustics files) were not checked.
+- Supersonic cases can amplify that last-bit variation into the printed coefficients. On GitHub
+  Actions (2026-12-12), two CPU runs of the bundled `rect_wing_small` case at Mach 1.4 gave
+  CLtot 0.272330 and 0.272333, and in a rerun 0.267238 and 0.269172; on a Windows (MSVC) machine and
+  on a WSL2 Ubuntu (GCC 15.2) machine the same case repeated to every digit (CLtot 0.272332833051 in
+  more than 100 runs at 1-8 threads, unmodified upstream and vspaero-gpu alike, also with different heap/stack
+  fill patterns and environment sizes). The CPU regression test therefore accepts the GPU request's
+  CPU fallback when it matches any of three CPU runs; if it matches none, it reruns unmodified
+  upstream and fails only if upstream repeats exactly while vspaero-gpu does not (otherwise it
+  skips with the counts).
 - With Mode 4, values that are zero in theory (e.g. side force of a symmetric wing) can print as
   `-0.000000000000` instead of `0.000000000000`; the numbers are equal.
 
@@ -75,6 +84,9 @@ see [docs/VALIDATION.md](docs/VALIDATION.md).
 ## 7. Google Colab CLI
 - `google-colab-cli` can drop its websocket. `colab/colab_vspaero.py` reconnects to the same run
   (the solver runs as a detached job with its own status file) instead of starting it again;
-  `collect --run-id` downloads a finished run later.
+  `collect --run-id` downloads a finished run later. Since the change after 0.1.0-alpha.2 the
+  build in `init` runs the same way (before, a dropped connection stopped the build).
+- An idle Colab runtime is deleted with its disk (build, runs, unfetched results); a session is
+  visible only to the `colab` client that created it (native Windows `colab.exe` or WSL2).
 - Headless Linux / WSL2 needs a keyring backend such as `keyrings.alt`
   (`uv tool install google-colab-cli --with keyrings.alt`) to keep the OAuth token.

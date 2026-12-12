@@ -65,11 +65,33 @@ class CpuFallbackRegressionTests(unittest.TestCase):
 
     def test_supersonic_falls_back_to_cpu_cleanly(self):
         mach = edit(r'^Mach = 0\.300000$', 'Mach = 1.400000')
-        cpu = self.run_case(core_mode=0, gpu_mode=0, vspaero_text_edit=mach)
+        cpu = [self.run_case(core_mode=0, gpu_mode=0, vspaero_text_edit=mach)]
         g4 = self.run_case(core_mode=0, gpu_mode=4, vspaero_text_edit=mach)
-        self.assertEqual(cpu['polar']['Mach'], 1.4)
-        self.assertEqual(cpu['polar_text'], g4['polar_text'])
+        self.assertEqual(cpu[0]['polar']['Mach'], 1.4)
         self.assert_fell_back(g4)
+        if g4['polar_text'] == cpu[0]['polar_text']:
+            return
+        # The GPU request falls back to the very same CPU code, so a difference means the CPU solution
+        # itself is not reproducible on this machine. On GitHub Actions (2026-12-12) two CPU runs of this
+        # Mach 1.4 case gave CLtot 0.272330 and 0.272333, then 0.267238 and 0.269172; on other Linux and
+        # Windows machines it repeats to every digit. Tell an upstream property from a vspaero-gpu one:
+        cpu += [self.run_case(core_mode=0, gpu_mode=0, vspaero_text_edit=mach) for _ in range(2)]
+        if g4['polar_text'] in {c['polar_text'] for c in cpu}:
+            return
+        ours = {c['polar_text'] for c in cpu}
+        if len(ours) == 1:
+            self.fail('the GPU request (CPU fallback) differs from three identical CPU runs:\n'
+                      + rb.diff_polars(cpu[0]['polar'], g4['polar']))
+        if not UPSTREAM_BIN:
+            self.skipTest(f'the CPU solution of this supersonic case is not reproducible here ({len(ours)} different '
+                          'results in 3 runs); set VSPAERO_UPSTREAM_BIN to check whether upstream behaves the same')
+        upstream = {rb.run_one(Path(UPSTREAM_BIN), SMALL, OMP, core_mode=0, gpu_mode=0, edge_opt=0,
+                               vspaero_text_edit=mach)['polar_text'] for _ in range(3)}
+        if len(upstream) == 1:
+            self.fail(f'vspaero-gpu gives {len(ours)} different results in 3 CPU runs of this supersonic case '
+                      'while unmodified upstream repeats exactly')
+        self.skipTest(f'the supersonic CPU solution is not reproducible on this machine, also with unmodified '
+                      f'upstream ({len(ours)} and {len(upstream)} different results in 3 runs each)')
 
     def test_ground_effect_changes_the_solution_and_falls_back_to_cpu(self):
         free = self.run_case(core_mode=0, gpu_mode=0)

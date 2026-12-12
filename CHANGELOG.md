@@ -13,9 +13,16 @@ accordance with Section 3.C of the NASA Open Source Agreement (NOSA) Version 1.3
   waits for it with a separate, reconnecting script (`--reuse-session` resumes after an interrupted
   command). Integration tests run the new scripts against a fake build.
 
+- `tests/regression/test_cpu_fallback.py`: the supersonic CPU-fallback test compared one CPU run
+  with the GPU request's CPU fallback bit for bit; on GitHub Actions the Mach 1.4 CPU solution
+  itself varied from run to run (CLtot 0.2672-0.2723), and the test failed although the solver code
+  had not changed. It now accepts a match with any of three CPU runs, and otherwise fails only if
+  unmodified upstream repeats exactly while vspaero-gpu does not (else it skips with the counts).
+
 ### Documentation
 - `colab/README.md`: detached build, unavailable GPU types, idle runtimes being deleted with their
   files, sessions belonging to the client that created them, upload size.
+- `KNOWN_ISSUES.md`: run-to-run variation of a supersonic case on GitHub Actions; Colab runtimes.
 
 ## [0.1.0-alpha.2] - 2026-12-11
 
