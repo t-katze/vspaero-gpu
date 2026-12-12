@@ -46,7 +46,8 @@ see [docs/VALIDATION.md](docs/VALIDATION.md).
   fill patterns and environment sizes). The CPU regression test therefore accepts the GPU request's
   CPU fallback when it matches any of three CPU runs; if it matches none, it reruns unmodified
   upstream and fails only if upstream repeats exactly while vspaero-gpu does not (otherwise it
-  skips with the counts).
+  skips with the counts). On GitHub Actions (run 48948832941) unmodified upstream also gave three
+  different results in three runs, so the variation is an upstream property of that machine.
 - With Mode 4, values that are zero in theory (e.g. side force of a symmetric wing) can print as
   `-0.000000000000` instead of `0.000000000000`; the numbers are equal.
 
