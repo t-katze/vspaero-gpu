@@ -4,6 +4,19 @@ All notable modifications to upstream OpenVSP VSPAERO (`OpenVSP_3.57.1`, commit
 `db456f703b28991c9fe269a393a297ef12c030aa`) are documented in this file in
 accordance with Section 3.C of the NASA Open Source Agreement (NOSA) Version 1.3.
 
+## [Unreleased]
+
+### Fixed
+- `colab/colab_vspaero.py init`: the build ran inside one `colab exec` connection, and a connection
+  that dropped during the several-minute build stopped it (seen on an L4 runtime, 2026-12-11). The
+  build now runs detached on the VM with its own status file; `init` starts it idempotently and
+  waits for it with a separate, reconnecting script (`--reuse-session` resumes after an interrupted
+  command). Integration tests run the new scripts against a fake build.
+
+### Documentation
+- `colab/README.md`: detached build, unavailable GPU types, idle runtimes being deleted with their
+  files, sessions belonging to the client that created them, upload size.
+
 ## [0.1.0-alpha.2] - 2026-12-11
 
 **Status**: Experimental Pre-Release (Validation in Progress); first public release

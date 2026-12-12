@@ -259,30 +259,104 @@ def check_run_id(run_id: str) -> str:
     return run_id
 
 
-REMOTE_BUILD_PY = r'''
-import os, subprocess, tarfile, time
-os.makedirs('/content/vspaero_work', exist_ok=True)
-with tarfile.open('/content/vspaero-gpu.tar.gz', 'r:gz') as tf:
-    tf.extractall('/content/vspaero_work', filter='data')
-for cmd in (
-    ['nvidia-smi', '--query-gpu=name,memory.total,compute_cap,driver_version', '--format=csv'],
-    ['bash', '-lc', 'echo "CPU: $(nproc) threads"; free -h | head -n 2'],
-):
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.stdout:
-        print(r.stdout.strip(), flush=True)
-t0 = time.perf_counter()
-r = subprocess.run(['bash', '/content/vspaero_work/vspaero-gpu/build.sh', '/content/vspaero_work/dist'],
-                   capture_output=True, text=True)
-if r.returncode != 0:
-    print(r.stdout[-4000:], flush=True)
-    print(r.stderr[-4000:], flush=True)
-    raise SystemExit(r.returncode)
-for line in r.stdout.splitlines():
-    if any(k in line for k in ('patched ', 'Built ', 'Found OpenMP', 'CXX compiler')):
-        print(line, flush=True)
-print(f'vspaero-gpu built in {time.perf_counter()-t0:.1f} s -> /content/vspaero_work/dist/vspaero', flush=True)
+REMOTE_WORK = '/content/vspaero_work'
+REMOTE_PKG_TAR = '/content/vspaero-gpu.tar.gz'
+
+
+# The build takes minutes; a Colab connection often drops in that time, and a build run inside the
+# `colab exec` connection dies with it (seen 2026-12-11). So, like the solver runs, the build runs
+# detached on the VM and records its own state; `init` starts it (idempotent) and then waits for it
+# with a separate script that can reconnect.
+BUILD_JOB_PY = r'''
+import json, os, pathlib, subprocess, sys, time
+root = pathlib.Path(__file__).resolve().parent
+spec = json.loads((root / 'build_job.json').read_text(encoding='utf-8'))
+def write_status(state):
+    tmp = root / 'build_status.json.tmp'
+    tmp.write_text(json.dumps(state), encoding='utf-8')
+    os.replace(tmp, root / 'build_status.json')
+t0 = time.time()
+with (root / 'build.log').open('wb') as log:
+    for cmd in (['nvidia-smi', '--query-gpu=name,memory.total,compute_cap,driver_version', '--format=csv'],
+                ['bash', '-lc', 'echo "CPU: $(nproc) threads"; free -h | head -n 2']):
+        try:
+            log.write(subprocess.run(cmd, capture_output=True).stdout); log.flush()
+        except OSError:
+            pass
+    try:
+        rc = subprocess.call(spec['cmd'], cwd=root, stdout=log, stderr=subprocess.STDOUT)
+    except OSError as exc:
+        log.write(f'cannot start the build: {exc}\n'.encode()); rc = 127
+write_status({'state': 'done', 'rc': rc, 'seconds': time.time() - t0, 'pid': os.getpid()})
 '''
+
+
+def make_remote_build_start_py(root: str = REMOTE_WORK, package_tar: str = REMOTE_PKG_TAR, build_cmd=None) -> str:
+    """Unpack the uploaded package and start the build detached. Idempotent: reports a finished or
+    running build instead of starting another; a build whose process is gone (or that failed) is
+    started again."""
+    if build_cmd is None:
+        build_cmd = ['bash', f'{root}/vspaero-gpu/build.sh', f'{root}/dist']
+    return f'''
+import json, os, pathlib, subprocess, sys, tarfile
+root = pathlib.Path({root!r})
+status = root / 'build_status.json'
+def alive(pid):
+    return pid is not None and os.path.exists(f'/proc/{{pid}}') if os.name != 'nt' else False
+if status.exists():
+    s = json.loads(status.read_text(encoding='utf-8'))
+    if s.get('state') == 'done' and s.get('rc') == 0:
+        print('vspaero-gpu already built:', s, flush=True); raise SystemExit(0)
+    if s.get('state') == 'running' and (alive(s.get('pid')) or os.name == 'nt'):
+        print('build already running:', s, flush=True); raise SystemExit(0)
+    print('previous build did not finish (', s, '); starting again', flush=True)
+root.mkdir(parents=True, exist_ok=True)
+with tarfile.open({package_tar!r}, 'r:gz') as tf:
+    tf.extractall(root, filter='data')
+(root / 'build_job.py').write_text({BUILD_JOB_PY!r}, encoding='utf-8')
+(root / 'build_job.json').write_text(json.dumps({{'cmd': {list(build_cmd)!r}}}), encoding='utf-8')
+kw = {{'start_new_session': True}} if os.name != 'nt' else {{}}
+with (root / 'build_job.err').open('wb') as err:
+    p = subprocess.Popen([sys.executable, str(root / 'build_job.py')], cwd=root,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err, **kw)
+tmp = root / 'build_status.json.tmp'
+tmp.write_text(json.dumps({{'state': 'running', 'pid': p.pid}}), encoding='utf-8')
+os.replace(tmp, status)
+print('build started (pid', p.pid, ')', flush=True)
+'''
+
+
+def make_remote_build_wait_py(root: str = REMOTE_WORK, poll_s: float = 15.0) -> str:
+    """Wait for the detached build and print its summary (idempotent; safe to rerun after a drop)."""
+    return f'''
+import json, pathlib, time
+root = pathlib.Path({root!r})
+status = root / 'build_status.json'
+if not status.exists():
+    raise SystemExit('no build was started on this VM')
+t0 = time.time()
+while True:
+    try:
+        s = json.loads(status.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        time.sleep(0.1); continue
+    if s.get('state') == 'done':
+        break
+    print(f'  ... building ({{time.time() - t0:.0f}} s)', flush=True)
+    time.sleep({float(poll_s)!r})
+log = root / 'build.log'
+txt = log.read_text(encoding='utf-8', errors='replace') if log.exists() else ''
+for line in txt.splitlines():
+    if any(k in line for k in ('patched ', 'Built ', 'Found OpenMP', 'CXX compiler', 'CPU:', 'Mem:', 'NVIDIA')):
+        print(line, flush=True)
+if s['rc'] != 0:
+    print('--- Last 60 lines of build.log ---')
+    for line in txt.splitlines()[-60:]:
+        print(line)
+    raise SystemExit(s['rc'])
+print(f"vspaero-gpu built in {{s['seconds']:.1f}} s -> {{root}}/dist/vspaero", flush=True)
+'''
+
 
 # Runs detached on the VM (started by the start script); writes its own status so that the
 # local side can always reattach to the same run instead of starting the solver again.
@@ -434,9 +508,11 @@ def cmd_init(a):
     with tempfile.TemporaryDirectory() as tmp:
         tar = Path(tmp) / 'vspaero-gpu.tar.gz'
         pack_vspaero_gpu(tar)
-        run_colab(['upload', '-s', a.session, _path_arg(tar, use_wsl), '/content/vspaero-gpu.tar.gz'], use_wsl=use_wsl)
+        run_colab(['upload', '-s', a.session, _path_arg(tar, use_wsl), REMOTE_PKG_TAR], use_wsl=use_wsl)
     time.sleep(2)
-    _exec_script(a.session, REMOTE_BUILD_PY, use_wsl, retry=False)
+    # Detached and idempotent, so a dropped connection reconnects to the same build (retry=True).
+    _exec_script(a.session, make_remote_build_start_py(), use_wsl, retry=True)
+    _exec_script(a.session, make_remote_build_wait_py(), use_wsl, retry=True)
 
 
 def cmd_run(a):

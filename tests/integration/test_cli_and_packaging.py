@@ -237,6 +237,19 @@ FAKE_SOLVER = textwrap.dedent('''
 ''')
 
 
+FAKE_BUILD = textwrap.dedent('''
+    import pathlib, sys, time
+    root = pathlib.Path.cwd()
+    (root / 'build_starts.txt').open('a').write('start\\n')
+    if sys.argv[1] == 'fail':
+        print('error: something broke'); raise SystemExit(2)
+    time.sleep(0.5)
+    (root / 'dist').mkdir(exist_ok=True)
+    (root / 'dist' / 'vspaero').write_text('binary')
+    print('Built ' + str(root / 'dist' / 'vspaero'))
+''')
+
+
 class ColabRemoteScriptTests(unittest.TestCase):
     """Runs the generated remote scripts locally against a fake solver (no Colab, no network)."""
 
@@ -278,6 +291,64 @@ class ColabRemoteScriptTests(unittest.TestCase):
             self.assertFalse(in_tar.exists())
             # a second wait (reconnect) reports the same finished run
             self.assertEqual(self.run_py(wait, tmp).returncode, 0)
+
+    def build_package(self, tmp):
+        """A stand-in for /content/vspaero-gpu.tar.gz (the start script unpacks it)."""
+        pkg = tmp / 'pkg.tar.gz'
+        with tarfile.open(pkg, 'w:gz') as tf:
+            data = b'#!/bin/bash\n'
+            info = tarfile.TarInfo('vspaero-gpu/build.sh')
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+        return pkg
+
+    def test_build_is_detached_idempotent_and_waitable(self):
+        # 2026-12-11: a build inside one `colab exec` died with the dropped connection. The build now
+        # runs detached; a second start (reconnect) must not build again, and the wait reports it.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            tmp = Path(tmp)
+            root = tmp / 'work'
+            fake = write(tmp / 'fake_build.py', FAKE_BUILD)
+            start = cv.make_remote_build_start_py(str(root), str(self.build_package(tmp)), [sys.executable, str(fake), 'ok'])
+            r1 = self.run_py(start, tmp)
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            self.assertIn('build started', r1.stdout)
+            r2 = self.run_py(start, tmp)
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            self.assertRegex(r2.stdout, 'build already running|already built')
+            w = self.run_py(cv.make_remote_build_wait_py(str(root), poll_s=0.1), tmp)
+            self.assertEqual(w.returncode, 0, w.stdout + w.stderr)
+            self.assertIn('vspaero-gpu built in', w.stdout)
+            self.assertTrue((root / 'dist' / 'vspaero').exists())
+            r3 = self.run_py(start, tmp)   # after it finished: nothing to do
+            self.assertIn('already built', r3.stdout)
+            self.assertEqual((root / 'build_starts.txt').read_text().count('start'), 1)
+
+    def test_failed_build_propagates_and_is_started_again(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            tmp = Path(tmp)
+            root = tmp / 'work'
+            fake = write(tmp / 'fake_build.py', FAKE_BUILD)
+            pkg = str(self.build_package(tmp))
+            self.assertEqual(self.run_py(cv.make_remote_build_start_py(str(root), pkg, [sys.executable, str(fake), 'fail']), tmp).returncode, 0)
+            w = self.run_py(cv.make_remote_build_wait_py(str(root), poll_s=0.1), tmp)
+            self.assertEqual(w.returncode, 2, w.stdout + w.stderr)
+            self.assertIn('something broke', w.stdout)
+            again = self.run_py(cv.make_remote_build_start_py(str(root), pkg, [sys.executable, str(fake), 'ok']), tmp)
+            self.assertIn('starting again', again.stdout)
+            self.assertEqual(self.run_py(cv.make_remote_build_wait_py(str(root), poll_s=0.1), tmp).returncode, 0)
+
+    @unittest.skipIf(sys.platform.startswith('win'), 'process liveness via /proc (the VM is Linux)')
+    def test_build_whose_process_is_gone_is_started_again(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            tmp = Path(tmp)
+            root = tmp / 'work'
+            root.mkdir()
+            (root / 'build_status.json').write_text(json.dumps({'state': 'running', 'pid': 2 ** 22 + 12345}))
+            fake = write(tmp / 'fake_build.py', FAKE_BUILD)
+            r = self.run_py(cv.make_remote_build_start_py(str(root), str(self.build_package(tmp)), [sys.executable, str(fake), 'ok']), tmp)
+            self.assertIn('starting again', r.stdout)
+            self.assertEqual(self.run_py(cv.make_remote_build_wait_py(str(root), poll_s=0.1), tmp).returncode, 0)
 
     def test_two_runs_do_not_share_paths_and_failures_propagate(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

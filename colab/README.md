@@ -38,9 +38,21 @@ inside WSL2 and converts drive paths such as `C:\x` to `/mnt/c/x`.
 python3 colab_vspaero.py init --session vspaero --gpu L4   # add --high-mem for a high-RAM VM
 ```
 
-This starts the runtime, uploads the `vspaero-gpu` sources (no model files), prints the GPU/CPU/RAM
-resources, and builds `/content/vspaero_work/dist/vspaero` with `build.sh`. Compiled CUDA kernels
-are cached per user on the VM (`~/.cache/vspaero-gpu`).
+This starts the runtime, uploads the `vspaero-gpu` sources (no model files), and builds
+`/content/vspaero_work/dist/vspaero` with `build.sh`, then prints the GPU/CPU/RAM resources and the
+build summary. Compiled CUDA kernels are cached per user on the VM (`~/.cache/vspaero-gpu`).
+
+The build takes a few minutes. It runs **detached** on the VM and records its own state
+(`/content/vspaero_work/build_status.json`, log `build.log`), so a dropped Colab connection does not
+stop it: the script reconnects and keeps waiting. If the command itself is interrupted, run it again
+on the same session; it does not start a second build:
+
+```bash
+python3 colab_vspaero.py init --session vspaero --reuse-session
+```
+
+If the requested GPU type is not available, `colab new` fails (for example HTTP 503 for `A100`);
+try another type. Some accounts can hold only one GPU session at a time.
 
 ## 3. Run a prepared case
 
@@ -73,7 +85,16 @@ Useful flags:
 
 Results (`.polar`, `.lod`, `.stab`, `.adb`, `run.log`, …) are downloaded into `--out-dir`.
 
-## 4. Check usage and stop the session
+## 4. Things to know about Colab runtimes
+
+- A runtime that stays idle for a while is deleted by Colab, **with everything on its disk**
+  (solver build, run directories, unfetched results). Download results soon after a run finishes
+  (`run` does this itself; `collect` after an interrupted command) and `stop` when done.
+- Sessions are known only to the `colab` client that created them: a session started with a native
+  Windows `colab.exe` is not listed by `colab` inside WSL2, and the other way round.
+- Uploads of tens of megabytes can time out; `run` sends one case at a time.
+
+## 5. Check usage and stop the session
 
 ```bash
 python3 colab_vspaero.py status
